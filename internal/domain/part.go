@@ -230,6 +230,12 @@ func (p *Part) AdjustTimesWithPreference(preference settings.PreferEmbeddedChapt
 	return nil
 }
 
+// PreferEmbeddedChapterTimes is the exported entry point for preferring the
+// embedded chapter times. It delegates to the internal implementation.
+func (p *Part) PreferEmbeddedChapterTimes(always bool) []*Chapter {
+	return p.preferEmbeddedChapterTimes(always)
+}
+
 // preferEmbeddedChapterTimes replaces the named chapters' end times with the
 // matching embedded chapters' end times.
 func (p *Part) preferEmbeddedChapterTimes(always bool) []*Chapter {

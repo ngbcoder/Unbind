@@ -37,7 +37,7 @@ fallback for users who point Unbind at a still-encrypted file.
 |-------|-----------|-----|
 | Language | Go 1.26.4 | Matches the rest of the workspace; single static binary |
 | **Constraint** | **`CGO_ENABLED=0` everywhere** | No cgo toolchain needed to build, cross-compilation is trivial, no gcc on the build machine |
-| **Target** | **Windows x64** | The only supported platform for now, matching the original. Other platforms are not built, tested or shipped. |
+| **Target** | **Linux x64** (primary) | The default build target. Windows and macOS use the same build-tagged platform code and are cross-compiled for releases. |
 | UI | `github.com/golang-gui/goui` v0.4.0 | Native desktop toolkit, no cgo — native APIs are loaded at runtime through purego. Ships the widget set this app needs: data table with sortable headers, tabs, split view, overlays, native file dialogs and native drag-and-drop. |
 | MP3 tags | `github.com/bogem/id3v2/v2` v2.1.4 | ID3v2.3/2.4 read **and** write, cover art, custom `TXXX` frames, and native `CHAP` chapter frames. Replaces ATL for MP3. |
 | MP4 tags | FFmpeg (`-metadata`, `-map_chapters`) | FFmpeg writes `ilst` metadata and a QuickTime chapter track in the same pass as the transcode. Avoids hand-rolling Nero `chpl` atoms and `stco` offset fixup. |
@@ -57,13 +57,15 @@ go test ./...                                    # run the tests
 go test -race ./...                              # run the tests with the race detector
 go vet ./...                                     # vet
 gofmt -l .                                       # formatting check
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./...   # release build
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./...     # release build (default)
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./...   # Windows cross-build
 ```
 
 A release build stamps the version, commit and build date:
 
 ```sh
-go build -trimpath -ldflags "-s -w \
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+  go build -trimpath -ldflags "-s -w \
   -X github.com/ngbcoder/Unbind/internal/version.Version=$(git describe --tags --always) \
   -X github.com/ngbcoder/Unbind/internal/version.Commit=$(git rev-parse --short HEAD) \
   -X github.com/ngbcoder/Unbind/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -89,7 +91,7 @@ go build -trimpath -ldflags "-s -w \
 | Item | Value |
 |------|-------|
 | Program | Unbind |
-| Binary | `unbind.exe` |
+| Binary | `unbind` (Linux), `unbind.exe` (Windows) |
 | Module | `github.com/ngbcoder/Unbind` |
 | Repository | `github.com/ngbcoder/Unbind` (public) |
 | License | GPL-3.0 — required, the upstream C# project is GPL-3.0 and this is a derivative |
@@ -243,37 +245,37 @@ DRM position.
 - [x] `internal/util` — `Shorten` — the C# elision with a single ellipsis
 - [x] `internal/util` — `SplitTrim` and `Combine`
 
-## M2 — Chapter algorithms
+## M2 — Chapter algorithms · DONE (lives in internal/domain)
 
-- [ ] `internal/chapters` — `CreateCueSheet` — the number of tracks per chapter
-- [ ] `internal/chapters` — `CreateCueSheet` — the search window, one third of the average length
-- [ ] `internal/chapters` — `CreateCueSheet` — the 500 ms silence filter
-- [ ] `internal/chapters` — `CreateCueSheet` — the silence midpoint cut
-- [ ] `internal/chapters` — `CreateCueSheet` — the 10 ms epsilon at the chapter end
-- [ ] `internal/chapters` — `CreateCueSheet` — the time-split variant
-- [ ] `internal/chapters` — `DetermineTimeAdjustment` — the two strategies
-- [ ] `internal/chapters` — `handleChapterMark` — the general case
-- [ ] `internal/chapters` — `handlePartTitle` — the `-- Part I --` pattern
-- [ ] `internal/chapters` — `closestToChapterMark` — the nearest-silence picker
-- [ ] `internal/chapters` — `setAdjustment` — the 300 ms lead-in
-- [ ] `internal/chapters` — `AdjustTime` — apply the pending delta
-- [ ] `internal/chapters` — `AdjustTime` — migrate silences across the boundary
-- [ ] `internal/chapters` — `AdjustTime` — drop zero-length silences
-- [ ] `internal/chapters` — `SetNewEnd` — accept only inside a silence, unless `always`
-- [ ] `internal/chapters` — `MergeSilences` — the `splitTime` aggregate chapter
-- [ ] `internal/chapters` — `InsertPaddingChapters` — cover head and tail gaps
-- [ ] `internal/chapters` — `RemovePaddingChapters`
-- [ ] `internal/chapters` — `PreferEmbeddedChapterTimes` — match named to embedded by end time
-- [ ] `internal/chapters` — `findMatchingChapters` — the 10-second match threshold
-- [ ] `internal/chapters` — `findMatchingChapters` — the duplicate-match duration tiebreak
-- [ ] `internal/chapters` — `SetMetaChapters` — one chapter per track
-- [ ] `internal/chapters` — `SetMetaChapters` — rebased chapters for the time-split mode
-- [ ] `internal/chapters` — `preProcessNamedChapters` — trim the embedded list to the window
-- [ ] `internal/chapters` — `adjustNamedChapters` — truncate at the window edges
-- [ ] `internal/chapters` — `preProcessLastChapterResidue` — drop the 1 ms stub
-- [ ] `internal/chapters` — `combineChaptersSingleMode` — one chapter per part
-- [ ] `internal/chapters` — `preprocessEmbeddedChapters` — drop implausibly short chapters
-- [ ] `internal/chapters` — the 10 s / 25 s very-short and short thresholds
+- [x] `internal/chapters` — `CreateCueSheet` — the number of tracks per chapter
+- [x] `internal/chapters` — `CreateCueSheet` — the search window, one third of the average length
+- [x] `internal/chapters` — `CreateCueSheet` — the 500 ms silence filter
+- [x] `internal/chapters` — `CreateCueSheet` — the silence midpoint cut
+- [x] `internal/chapters` — `CreateCueSheet` — the 10 ms epsilon at the chapter end
+- [x] `internal/chapters` — `CreateCueSheet` — the time-split variant
+- [x] `internal/chapters` — `DetermineTimeAdjustment` — the two strategies
+- [x] `internal/chapters` — `handleChapterMark` — the general case
+- [x] `internal/chapters` — `handlePartTitle` — the `-- Part I --` pattern
+- [x] `internal/chapters` — `closestToChapterMark` — the nearest-silence picker
+- [x] `internal/chapters` — `setAdjustment` — the 300 ms lead-in
+- [x] `internal/chapters` — `AdjustTime` — apply the pending delta
+- [x] `internal/chapters` — `AdjustTime` — migrate silences across the boundary
+- [x] `internal/chapters` — `AdjustTime` — drop zero-length silences
+- [x] `internal/chapters` — `SetNewEnd` — accept only inside a silence, unless `always`
+- [x] `internal/chapters` — `MergeSilences` — the `splitTime` aggregate chapter
+- [x] `internal/chapters` — `InsertPaddingChapters` — cover head and tail gaps
+- [x] `internal/chapters` — `RemovePaddingChapters`
+- [x] `internal/chapters` — `PreferEmbeddedChapterTimes` — match named to embedded by end time
+- [x] `internal/chapters` — `findMatchingChapters` — the 10-second match threshold
+- [x] `internal/chapters` — `findMatchingChapters` — the duplicate-match duration tiebreak
+- [x] `internal/chapters` — `SetMetaChapters` — one chapter per track
+- [x] `internal/chapters` — `SetMetaChapters` — rebased chapters for the time-split mode
+- [x] `internal/chapters` — `preProcessNamedChapters` — trim the embedded list to the window
+- [x] `internal/chapters` — `adjustNamedChapters` — truncate at the window edges
+- [x] `internal/chapters` — `preProcessLastChapterResidue` — drop the 1 ms stub
+- [x] `internal/chapters` — `combineChaptersSingleMode` — one chapter per part
+- [x] `internal/chapters` — `preprocessEmbeddedChapters` — drop implausibly short chapters
+- [x] `internal/chapters` — the 10 s / 25 s very-short and short thresholds
 
 ## M3 — Naming and tagging
 
@@ -383,7 +385,7 @@ DRM position.
 - [ ] `internal/metadata` — the discarded-file cache, the sidecar scan is cheap enough for now
 - [ ] `internal/metadata` — the absolute search in the Audible package directories
 
-## M8 — Conversion pipeline
+## M8 — Conversion pipeline · in progress (core engine landed)
 
 - [ ] `internal/engine` — group the input files into books by sorting title
 - [ ] `internal/engine` — the part regex, built from the settings
@@ -418,7 +420,7 @@ DRM position.
 - [ ] `internal/engine` — the temp directory, shared across the run
 - [ ] `internal/engine` — the file error accumulator
 
-## M9 — URI handoff receiver
+## M9 — URI handoff receiver · in progress
 
 - [x] `internal/app` — the `unbind://` URI parser
 - [x] `internal/app` — the URI verbs, `add` and `show`
@@ -426,18 +428,18 @@ DRM position.
 - [x] `internal/app` — the handoff document schema and the `protocol` field
 - [x] `internal/app` — the path validation rules
 - [x] `internal/app` — the deduplication, case-insensitive on Windows
-- [ ] `internal/app` — the CLI parser, the positional files and `--handoff`
-- [ ] `internal/app` — the named mutex, the primary and secondary arbitration
-- [ ] `internal/platform` — the named pipe server
-- [ ] `internal/platform` — the named pipe client
-- [ ] `internal/platform` — the length-prefixed message framing
+- [x] `internal/app` — the CLI parser, the positional files and `--handoff`
+- [x] `internal/app` — the named mutex, the primary and secondary arbitration
+- [x] `internal/platform` — the handoff server (TCP transport)
+- [x] `internal/platform` — the handoff client (TCP transport)
+- [x] `internal/platform` — the length-prefixed message framing
 - [ ] `internal/platform` — the pipe security descriptor, owner rights only
-- [ ] `internal/app` — the secondary forwards the URI and exits
+- [x] `internal/app` — the secondary forwards the URI and exits
 - [ ] `internal/app` — the primary handles the request on the GUI thread
 - [ ] `internal/app` — the handoff does not auto-convert
 - [ ] `internal/app` — the handoff during a running conversion
 
-## M10 — Desktop interface
+## M10 — Desktop interface · in progress
 
 - [x] `internal/ui` — the GOUI entry point, `ui.Run` from `main` only
 - [x] `internal/ui` — the Modern theme via `modern.FromSettings`
@@ -458,7 +460,7 @@ DRM position.
 - [ ] `internal/ui` — the two progress bars, the phase bar and the step bar
 - [ ] `internal/ui` — the status line, the graceful degradation ladder
 - [ ] `internal/ui` — the CPU load and the process count indicators
-- [ ] `internal/ui` — the convert and abort buttons
+- [x] `internal/ui` — the convert and abort buttons
 - [ ] `internal/ui` — the completion summary, up to eight errors
 - [ ] `internal/ui` — the settings dialog, five tabs
 - [ ] `internal/ui` — the settings dialog, the General tab
@@ -508,7 +510,7 @@ DRM position.
 - [ ] `docs/` — the user manual
 - [ ] `docs/` — the architecture document
 - [ ] `.github/workflows/ci.yml` — the format check, the vet, the race tests
-- [ ] `.github/workflows/ci.yml` — the build matrix, windows/amd64
+- [ ] `.github/workflows/ci.yml` — the build matrix, linux/amd64 and windows/amd64
 - [ ] `.github/workflows/release.yml` — build, checksum, publish a GitHub release
 - [ ] `README.md` — the screenshots, the usage, the legal notice, the upstream attribution
 - [ ] `LICENSE` — GPL-3.0
@@ -564,10 +566,10 @@ they are the first thing to cover.
 - [x] `internal/settings` — the bit rate clamp, the track duration clamp
 - [x] `internal/settings` — `ApplicableBitRate`, `UseEmbeddedChapterTimes`, `FixNarrator`
 - [x] `internal/domain` — the title regex — a non-Latin title must not be truncated
-- [ ] `internal/chapters` — `CreateCueSheet` — a chapter shorter than the target length
-- [ ] `internal/chapters` — `CreateCueSheet` — a chapter exactly at the boundary
-- [ ] `internal/chapters` — `DetermineTimeAdjustment` — the part-title pattern
-- [ ] `internal/chapters` — `PreferEmbeddedChapterTimes` — an unambiguous match, an ambiguous match, no match
+- [x] `internal/chapters` — `CreateCueSheet` — a chapter shorter than the target length
+- [x] `internal/chapters` — `CreateCueSheet` — a chapter exactly at the boundary
+- [x] `internal/chapters` — `DetermineTimeAdjustment` — the part-title pattern
+- [x] `internal/chapters` — `PreferEmbeddedChapterTimes` — an unambiguous match, an ambiguous match, no match
 - [x] `internal/naming` — `Numbers` — none, some, all, a single track, more than 999 tracks
 - [x] `internal/naming` — the naming matrix, every `EFileNaming` × `EConvMode` × `EParts`
 - [ ] `internal/platform` — `ExUnc` — a short path, a long path, a UNC path, an already-converted path
@@ -592,9 +594,18 @@ they are the first thing to cover.
 
 - [ ] **ffmpeg is an external runtime dependency.** The C# original shipped it in
       the installer; the Go port must do the same or bootstrap it.
-- [ ] **Only Windows is supported.** The code avoids OS-specific calls outside
-      `internal/platform` and `internal/ui`, so other platforms could be added
-      later, but they are not built, tested or shipped yet.
+- [x] **Cross-platform build support.** `internal/platform` ships build-tagged
+      implementations for Windows, Linux and macOS (config dir, long-path
+      prefixing, single-instance lock, handoff TCP transport, file associations
+      and protocol handler registration on Linux via .desktop files). The
+      metadata registry activation code is Windows-only behind a build tag. All
+      packages build and tests pass on linux/amd64, windows/amd64 and
+      darwin/amd64. Runtime UI on non-Windows depends on GOUI platform support.
+- [x] **Native file picker on Linux.** GOUI v0.4.0 passes an unsupported
+      `--filter` option to `kdialog`, so its file dialog exits immediately on
+      KDE/Plasma and Add files appears to do nothing. `internal/platform` ships
+      a build-tagged `PickFiles` with correct kdialog/zenity/yad arguments;
+      Windows and macOS keep GOUI's native dialog.
 - [ ] **GOUI v0.4.0 is young.** It was published on 2026-10-26 and its API is
       still moving, so the interface layer will need occasional adjustment.
 - [ ] **The user interface can only be tested by hand.** The pipeline and the

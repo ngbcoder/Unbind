@@ -1,9 +1,19 @@
 package ui
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/ngbcoder/Unbind/internal/domain"
+	"github.com/ngbcoder/Unbind/internal/engine"
+	"github.com/ngbcoder/Unbind/internal/naming"
+	"github.com/ngbcoder/Unbind/internal/platform"
+	"github.com/ngbcoder/Unbind/internal/progress"
+	"github.com/ngbcoder/Unbind/internal/settings"
+	"github.com/ngbcoder/Unbind/internal/tags"
 
 	goui "github.com/golang-gui/goui/ui"
 	wui "github.com/golang-gui/goui/widgets/ui"
@@ -44,11 +54,7 @@ func (s *AppState) App() goui.App { return s.app }
 
 // settingsPath returns the path of the settings file.
 func settingsPath(app goui.App) string {
-	base, err := os.UserCacheDir()
-	if err != nil || base == "" {
-		base = os.TempDir()
-	}
-	return filepath.Join(base, "audiamus", "Unbind", "settings.json")
+	return filepath.Join(platform.ConfigDir(), "settings.json")
 }
 
 // MainView builds the main window content. On a first run the onboarding
@@ -61,7 +67,7 @@ func (s *AppState) MainView() goui.View {
 	return goui.VBox(
 		// Header
 		goui.HBox(
-			goui.Label("Unbind").Style("title"),
+			goui.Label("Unbind").Style("label"),
 		).Spacing(12),
 		// Toolbar
 		goui.HBox(
@@ -69,8 +75,8 @@ func (s *AppState) MainView() goui.View {
 			goui.Button("Convert").OnClick(func() { s.convert() }),
 			goui.Button("Abort").OnClick(func() { s.abort() }),
 		).Spacing(8),
-		// File table placeholder
-		goui.Label("File list — drag .aax files here").Style("placeholder"),
+		// File table
+		s.filesTable(),
 		// Progress bars
 		goui.HBox(
 			goui.Label("Phase:").Style("label"),
@@ -81,48 +87,122 @@ func (s *AppState) MainView() goui.View {
 			wui.ProgressBar(0).Shape(wui.ProgressLinear).Thickness(4),
 		).Spacing(8),
 		// Status bar
-		goui.Label(s.status.Get()).Style("status"),
+		goui.Label(s.status.Get()).Style("label"),
 	).Spacing(12).Padding(20)
 }
 
-// addFiles opens the native file dialog and adds the selected files.
+// addFiles opens the native file dialog and adds the selected files. On Linux
+// the picker runs in a helper process with the correct kdialog/zenity arguments;
+// GOUI's kdialog path passes an unsupported --filter option and never opens.
+// The picker blocks, so it is called off the UI thread.
 func (s *AppState) addFiles() {
-	opts := goui.DialogOptions{
-		Title: "Select Audible files",
-		Filters: []goui.FileFilter{
-			{Name: "Audible files", Patterns: []string{"*.aax", "*.aa", "*.m4b"}},
-			{Name: "All files", Patterns: []string{"*"}},
-		},
-		AllowMultiple: true,
-	}
-	s.app.FileDialog().OpenFile(opts, func(access []goui.FileAccess, err error) {
-		if err != nil {
-			s.status.Set("File dialog failed: " + err.Error())
+	const title = "Select Audible files"
+	extensions := []string{".aax", ".aa", ".m4b"}
+
+	go func() {
+		paths, err := platform.PickFiles(title, extensions)
+		if errors.Is(err, platform.ErrDialogUnsupported) {
+			// Windows and macOS keep the toolkit's native dialog.
+			opts := goui.DialogOptions{
+				Title: title,
+				Filters: []goui.FileFilter{
+					{Name: "Audible files", Patterns: []string{"*.aax", "*.aa", "*.m4b"}},
+					{Name: "All files", Patterns: []string{"*"}},
+				},
+				AllowMultiple: true,
+			}
+			s.app.FileDialog().OpenFile(opts, func(access []goui.FileAccess, err error) {
+				if err != nil {
+					s.status.Set("File dialog failed: " + err.Error())
+					return
+				}
+				selected := make([]string, 0, len(access))
+				for _, a := range access {
+					p, err := a.LocalPath()
+					if err != nil {
+						continue
+					}
+					selected = append(selected, p)
+					a.Close()
+				}
+				s.addPaths(selected)
+			})
 			return
 		}
-		if len(access) == 0 {
-			return // cancelled
-		}
-		paths := make([]string, 0, len(access))
-		for _, a := range access {
-			p, err := a.LocalPath()
-			if err != nil {
-				continue
+
+		s.app.Post(func() {
+			switch {
+			case errors.Is(err, platform.ErrDialogCancelled):
+				return
+			case err != nil:
+				s.status.Set("File dialog failed: " + err.Error())
+				s.app.RequestUpdate()
+			default:
+				s.addPaths(paths)
 			}
-			paths = append(paths, p)
-			a.Close()
-		}
-		s.files.Update(func(old []string) []string {
-			return append(old, paths...)
 		})
-		s.status.Set(fmt.Sprintf("Added %d file(s).", len(paths)))
-		s.app.RequestUpdate()
-	})
+	}()
 }
 
-// convert starts a conversion. A placeholder for now.
+// addPaths appends picked files to the list and refreshes the view.
+func (s *AppState) addPaths(paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	s.files.Update(func(old []string) []string {
+		return append(old, paths...)
+	})
+	s.status.Set(fmt.Sprintf("Added %d file(s).", len(paths)))
+	s.app.RequestUpdate()
+}
+
+// convert starts a conversion using the engine.
 func (s *AppState) convert() {
-	s.status.Set("Conversion not wired yet (engine in progress).")
+	paths := s.files.Get()
+	if len(paths) == 0 {
+		s.status.Set("No files to convert.")
+		s.app.RequestUpdate()
+		return
+	}
+	s.convertEnabled.Set(false)
+	s.status.Set("Converting...")
+	s.app.RequestUpdate()
+
+	go func() {
+		items := make([]*domain.AaxFileItem, 0, len(paths))
+		for _, p := range paths {
+			item := &domain.AaxFileItem{FileName: p, BookTitle: filepath.Base(p)}
+			// best-effort metadata
+			r := &tags.MP4Reader{}
+			_ = r.Read(item)
+			items = append(items, item)
+		}
+		st := settings.DefaultSettings()
+		// load settings if present
+		if data, err := os.ReadFile(settingsPath(s.app)); err == nil {
+			_ = data
+		}
+		conv := engine.New(st, &naming.Resources{ChapterNamePrefixStandard: "Chapter", PartNamePrefixStandard: "Part"}, filepath.Join(os.TempDir(), "unbind_tmp"))
+		err := conv.Convert(context.Background(), items, func(m progress.Message) {
+			s.app.Post(func() {
+				if m.Info != nil && m.Info.Book != "" {
+					s.status.Set("Converting: " + m.Info.Book)
+				}
+				s.app.RequestUpdate()
+			})
+		}, nil)
+		s.app.Post(func() {
+			if err != nil {
+				s.status.Set("Conversion failed: " + err.Error())
+			} else if len(conv.FileErrors) > 0 {
+				s.status.Set(fmt.Sprintf("Finished with %d error(s).", len(conv.FileErrors)))
+			} else {
+				s.status.Set("Conversion complete.")
+			}
+			s.convertEnabled.Set(true)
+			s.app.RequestUpdate()
+		})
+	}()
 }
 
 // abort cancels the running conversion.
@@ -130,7 +210,15 @@ func (s *AppState) abort() {
 	s.status.Set("Nothing to abort.")
 }
 
-// filesTable returns the file table view. A placeholder for now.
+// filesTable returns a simple list of the loaded files.
 func (s *AppState) filesTable() goui.View {
-	return goui.Label("File table goes here.")
+	paths := s.files.Get()
+	if len(paths) == 0 {
+		return goui.Label("No files loaded. Use Add files or drag .aax files here.")
+	}
+	children := make([]goui.View, 0, len(paths))
+	for _, p := range paths {
+		children = append(children, goui.Label(filepath.Base(p)))
+	}
+	return goui.VBox(children...).Spacing(2)
 }

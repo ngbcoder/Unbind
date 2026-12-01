@@ -1,6 +1,7 @@
 package naming
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/ngbcoder/Unbind/internal/domain"
@@ -159,7 +160,7 @@ func TestFullPathLayout(t *testing.T) {
 	p.Tracks = []*domain.Track{tr}
 
 	h := NewHelper(s, nil, b, p, tr, true)
-	want := `C:\out\1.m4a`
+	want := filepath.Join(`C:\out`, `1.m4a`)
 	if got := h.FullPath(); got != want {
 		t.Errorf("FullPath() = %q, want %q", got, want)
 	}
@@ -185,7 +186,7 @@ func TestFullPathChapterFolder(t *testing.T) {
 	p.Tracks = []*domain.Track{tr}
 
 	h := NewHelper(s, &Resources{ChapterNamePrefixStandard: "Chapter"}, b, p, tr, true)
-	want := `C:\out\Chapter 1\1.m4a`
+	want := filepath.Join(`C:\out`, `Chapter 1`, `1.m4a`)
 	if got := h.FullPath(); got != want {
 		t.Errorf("FullPath() = %q, want %q", got, want)
 	}
@@ -211,7 +212,7 @@ func TestFullPathNoChapterFolders(t *testing.T) {
 	p.Tracks = []*domain.Track{tr}
 
 	h := NewHelper(s, nil, b, p, tr, true)
-	want := `C:\out\1.m4a`
+	want := filepath.Join(`C:\out`, `1.m4a`)
 	if got := h.FullPath(); got != want {
 		t.Errorf("FullPath() = %q, want %q", got, want)
 	}

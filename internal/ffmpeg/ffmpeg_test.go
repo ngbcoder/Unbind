@@ -190,18 +190,18 @@ func TestErrorRegexMatches(t *testing.T) {
 
 func TestFFmpegExePath(t *testing.T) {
 	// without a directory, the bare name is returned
-	if got := FFmpegExePath(false, nil); got != "ffmpeg.exe" {
-		t.Errorf("got %q, want ffmpeg.exe", got)
+	if got := FFmpegExePath(false, nil); got != ffmpegBinaryName() {
+		t.Errorf("got %q, want %s", got, ffmpegBinaryName())
 	}
 	// with a directory that exists, the path is joined
 	dir := t.TempDir()
 	got := FFmpegExePath(false, func() string { return dir })
-	if got != filepath.Join(dir, "ffmpeg.exe") {
-		t.Errorf("got %q, want %q", got, filepath.Join(dir, "ffmpeg.exe"))
+	if got != filepath.Join(dir, ffmpegBinaryName()) {
+		t.Errorf("got %q, want %q", got, filepath.Join(dir, ffmpegBinaryName()))
 	}
 	// with a directory that does not exist, the bare name is returned
 	got = FFmpegExePath(false, func() string { return `C:\does\not\exist` })
-	if got != "ffmpeg.exe" {
-		t.Errorf("got %q, want ffmpeg.exe", got)
+	if got != ffmpegBinaryName() {
+		t.Errorf("got %q, want %s", got, ffmpegBinaryName())
 	}
 }

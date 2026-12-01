@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -238,7 +239,7 @@ var (
 	rgxDurationEx    = regexp.MustCompile(`(?i)Duration:\s*?(\d+:\d+:\d+\.\d+).*bitrate:\s+(\d+)\s+kb/s`)
 	rgxVersion       = regexp.MustCompile(`(?i)^ffmpeg version\s+([\d(\.|\-)]+)[\s\-_].*FFmpeg developers`)
 	rgxVersionRel    = regexp.MustCompile(`(?i)^ffmpeg version\s+(.+)$`)
-	rgxMuxFinal      = regexp.MustCompile(`(?i)video.*audio.*muxing overhead`)
+	rgxMuxFinal      = regexp.MustCompile(`(?i)(video.*audio|audio).*muxing overhead`)
 	rgxErrorHeader   = regexp.MustCompile(`(?i)error reading header$`)
 	rgxErrorActOpt   = regexp.MustCompile(`(?i)Error setting option activation_bytes`)
 	rgxInvalid       = regexp.MustCompile(`(?i)Invalid data found when processing input$`)
@@ -498,8 +499,15 @@ func (f *FFmpeg) DetectSilence(actBytes string) bool {
 }
 
 // FFmpegExePath resolves the executable path.
+func ffmpegBinaryName() string {
+	if runtime.GOOS == "windows" {
+		return "ffmpeg.exe"
+	}
+	return "ffmpeg"
+}
+
 func FFmpegExePath(preferInternal64Bit bool, getDir func() string) string {
-	if preferInternal64Bit {
+	if preferInternal64Bit && runtime.GOOS == "windows" {
 		if _, err := os.Stat("ffmpeg64.exe"); err == nil {
 			return "ffmpeg64.exe"
 		}
@@ -508,24 +516,31 @@ func FFmpegExePath(preferInternal64Bit bool, getDir func() string) string {
 	if getDir != nil {
 		dir = getDir()
 	}
+	name := ffmpegBinaryName()
 	if dir == "" || dir == "." {
-		return "ffmpeg.exe"
+		return name
 	}
 	if _, err := os.Stat(dir); err != nil {
-		return "ffmpeg.exe"
+		return name
 	}
-	return filepath.Join(dir, "ffmpeg.exe")
+	return filepath.Join(dir, name)
 }
 
 // runProcess runs the process, reading stdout or stderr concurrently.
 func (f *FFmpeg) runProcess(exe, params string, stderr bool, handler func(string)) string {
+	resolved := exe
 	if _, err := os.Stat(exe); err != nil {
-		return ""
+		// not a direct path; try PATH resolution
+		if p, err := exec.LookPath(exe); err == nil {
+			resolved = p
+		} else {
+			return ""
+		}
 	}
 
 	args := splitArgs(params)
 
-	cmd := exec.Command(exe, args...)
+	cmd := exec.Command(resolved, args...)
 	cmd.StdinPipe()
 	stdin, _ := cmd.StdinPipe()
 	_ = stdin
@@ -806,6 +821,13 @@ func (f *FFmpeg) handleTranscode(line string) {
 	f.onCancel()
 
 	logging.Log(4, "FFmpeg", line)
+
+	if strings.Contains(line, "muxing overhead") {
+		f.mutex.Lock()
+		f.success = true
+		f.mutex.Unlock()
+		return
+	}
 
 	t := &f.audioMeta
 

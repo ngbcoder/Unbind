@@ -4,6 +4,8 @@ import (
 	"os"
 
 	goui "github.com/golang-gui/goui/ui"
+
+	"github.com/ngbcoder/Unbind/internal/ffmpeg"
 )
 
 // OnboardingState tracks which onboarding steps are complete.
@@ -36,7 +38,17 @@ func NewOnboardingState(settingsPath string) *OnboardingState {
 		s.ShowOnboarding = false
 	}
 
+	if s.ShowOnboarding {
+		s.DetectFFmpeg()
+	}
+
 	return s
+}
+
+// DetectFFmpeg checks the canonical FFmpeg lookup used by the engine and
+// records the result for the FFmpeg step of the wizard.
+func (s *OnboardingState) DetectFFmpeg() {
+	s.FFmpegFound = ffmpeg.New("", "").VerifyFFmpegPath(true)
 }
 
 // StepCount returns the number of wizard steps.
@@ -60,10 +72,14 @@ func (s *OnboardingState) StepTitle(step int) string {
 
 // StepDescription returns the description of the given step.
 func (s *OnboardingState) StepDescription(step int) string {
+	ffmpegHint := "FFmpeg was not found on your PATH; install it or set its directory in Settings before converting."
+	if s.FFmpegFound {
+		ffmpegHint = "FFmpeg was found on your system and is ready to use."
+	}
 	descriptions := []string{
 		"Unbind converts Audible audiobooks to ordinary audio files. This wizard helps you get started.",
-		"Unbind uses FFmpeg to read and convert audio. FFmpeg must be available on your system.",
-		"Choose where the converted files will be saved.",
+		"Unbind uses FFmpeg to read and convert audio. " + ffmpegHint,
+		"Converted files are saved next to the source files by default. You can change the output folder in Settings.",
 		"You are ready to use Unbind. Drag .aax files into the window or use the Add files button.",
 	}
 	if step < 0 || step >= len(descriptions) {
@@ -87,14 +103,16 @@ func (s *OnboardingState) IsStepComplete(step int) bool {
 	return false
 }
 
-// NextStep advances to the next step if the current one is complete. When the
-// last step is completed the wizard is marked as finished.
+// NextStep advances to the next step. The completion flags are informational
+// only: the wizard has no controls that would let a user satisfy them, so
+// gating navigation on them made Next appear to do nothing. On the last step
+// Next finishes the wizard.
 func (s *OnboardingState) NextStep() bool {
-	if !s.IsStepComplete(s.CurrentStep) {
-		return false
-	}
 	if s.CurrentStep < s.StepCount()-1 {
 		s.CurrentStep++
+		if s.CurrentStep == 2 {
+			s.OutputDirSet = true // the default output directory is used
+		}
 		return true
 	}
 	s.ShowOnboarding = false
@@ -126,8 +144,8 @@ func (s *OnboardingState) Finish() {
 // OnboardingView builds the onboarding wizard view.
 func (s *AppState) OnboardingView(onb *OnboardingState) goui.View {
 	return goui.VBox(
-		goui.Label(onb.StepTitle(onb.CurrentStep)).Style("title"),
-		goui.Label(onb.StepDescription(onb.CurrentStep)).Style("body"),
+		goui.Label(onb.StepTitle(onb.CurrentStep)).Style("label"),
+		goui.Label(onb.StepDescription(onb.CurrentStep)).Style("label"),
 		goui.HBox(
 			goui.Button("Back").OnClick(func() { onb.PrevStep(); s.app.RequestUpdate() }),
 			goui.Button("Skip").OnClick(func() { onb.Skip(); s.app.RequestUpdate() }),

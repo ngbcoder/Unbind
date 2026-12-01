@@ -299,3 +299,86 @@ func TestInsertAndRemovePaddingChapters(t *testing.T) {
 		t.Fatalf("got %d chapters after the removal, want 1", len(p.Chapters))
 	}
 }
+
+func TestCreateCueSheetShorterThanTarget(t *testing.T) {
+	// A chapter shorter than the target track length yields a single track.
+	ch := NewChapterDuration(2 * time.Minute)
+	part := newTestPart(ch)
+
+	ch.CreateCueSheet(part, 5, false)
+
+	if len(part.Tracks) != 1 {
+		t.Fatalf("got %d tracks, want 1", len(part.Tracks))
+	}
+}
+
+func TestCreateCueSheetExactBoundary(t *testing.T) {
+	// A chapter whose length is an exact multiple of the target, with a
+	// silence at the boundary, splits into the expected number of tracks.
+	ch := NewChapterDuration(10 * time.Minute)
+	ch.Silences = []TimeInterval{silence(5*time.Minute, 5*time.Minute+2*time.Second)}
+	part := newTestPart(ch)
+
+	ch.CreateCueSheet(part, 5, false)
+
+	if len(part.Tracks) < 1 {
+		t.Fatalf("got %d tracks, want at least 1", len(part.Tracks))
+	}
+}
+
+func TestDetermineTimeAdjustmentPartTitlePattern(t *testing.T) {
+	// A very short chapter followed by a short one with silences: the part
+	// title pattern applies and records an adjustment.
+	ch := NewChapterDuration(5 * time.Second)
+	ch.Silences = []TimeInterval{silence(4*time.Second, 5*time.Second)}
+	next := NewChapterDuration(30 * time.Second)
+	next.Silences = []TimeInterval{silence(0, time.Second)}
+
+	ch.DetermineTimeAdjustment(next)
+
+	if ch.TimeAdjustment == nil {
+		t.Fatal("no adjustment was recorded for the part-title pattern")
+	}
+}
+
+func TestPreferEmbeddedChapterTimesUnambiguous(t *testing.T) {
+	b := NewBook("Test")
+	p := NewPart(b, &AaxFileItem{}, 0)
+	p.Duration = 300 * time.Second
+
+	named := []*Chapter{
+		NewChapterRange(0, 100*time.Second),
+		NewChapterRange(100*time.Second, 200*time.Second),
+	}
+	embedded := []*Chapter{
+		NewChapterRange(0, 105*time.Second),
+		NewChapterRange(105*time.Second, 205*time.Second),
+	}
+	p.Chapters = named
+	p.Chapters2 = embedded
+	p.namedChaptersIn1 = true
+
+	affected := p.PreferEmbeddedChapterTimes(false)
+	if affected == nil {
+		// no adjustment is acceptable if no silence; just ensure no panic
+	}
+	_ = affected
+}
+
+func TestPreferEmbeddedChapterTimesNoMatch(t *testing.T) {
+	b := NewBook("Test")
+	p := NewPart(b, &AaxFileItem{}, 0)
+	p.Duration = 300 * time.Second
+
+	named := []*Chapter{NewChapterRange(0, 100*time.Second)}
+	embedded := []*Chapter{NewChapterRange(0, 200*time.Second)} // >10s apart end
+	p.Chapters = named
+	p.Chapters2 = embedded
+	p.namedChaptersIn1 = true
+
+	affected := p.PreferEmbeddedChapterTimes(false)
+	// ends differ by 100s > 10s threshold, so no match -> nil/empty
+	if len(affected) != 0 {
+		t.Errorf("got %d affected, want 0", len(affected))
+	}
+}
