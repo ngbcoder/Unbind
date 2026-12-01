@@ -4,7 +4,6 @@ import (
 	"log"
 	"runtime"
 
-	"github.com/golang-gui/goui/theme/modern"
 	goui "github.com/golang-gui/goui/ui"
 
 	"github.com/ngbcoder/Unbind/internal/ui"
@@ -21,11 +20,12 @@ func main() {
 			state = ui.New(app)
 		}
 		return goui.Root().
-			StyleSheet(modern.Sheet(modern.Options{Dark: false, FontSize: 14})).
+			StyleSheet(state.StyleSheet(app.Settings())).
 			Windows(
 				goui.Window("main").
 					Title("Unbind").
 					Size(960, 640).
+					MinSize(760, 520).
 					Center(runtime.GOOS == "windows").
 					Content(state.MainView()),
 			)

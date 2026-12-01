@@ -1,9 +1,14 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 
+	"github.com/golang-gui/goui/gui"
+	"github.com/golang-gui/goui/layout"
+	"github.com/golang-gui/goui/theme/modern"
 	goui "github.com/golang-gui/goui/ui"
+	wui "github.com/golang-gui/goui/widgets/ui"
 
 	"github.com/ngbcoder/Unbind/internal/ffmpeg"
 )
@@ -143,17 +148,77 @@ func (s *OnboardingState) Finish() {
 
 // OnboardingView builds the onboarding wizard view.
 func (s *AppState) OnboardingView(onb *OnboardingState) goui.View {
-	return goui.VBox(
-		goui.Label(onb.StepTitle(onb.CurrentStep)).Style("label"),
-		goui.Label(onb.StepDescription(onb.CurrentStep)).Style("label"),
-		goui.HBox(
-			goui.Button("Back").OnClick(func() { onb.PrevStep(); s.app.RequestUpdate() }),
-			goui.Button("Skip").OnClick(func() { onb.Skip(); s.app.RequestUpdate() }),
-			goui.Button("Next").OnClick(func() {
-				if onb.NextStep() {
+	stepNum := onb.CurrentStep + 1
+	total := onb.StepCount()
+	progressVal := float32(stepNum) / float32(total)
+
+	nextLabel := "Next"
+	if onb.CurrentStep == total-1 {
+		nextLabel = "Get Started"
+	}
+
+	var extra goui.View
+	if onb.CurrentStep == 1 {
+		statusBadge := goui.Label("FFmpeg not found on PATH").Style(modern.Warning)
+		if onb.FFmpegFound {
+			statusBadge = goui.Label("FFmpeg detected and ready").Style(modern.Success)
+		}
+		extra = surface(
+			goui.HBox(
+				statusBadge,
+				goui.HBox().MainWeight(1),
+				goui.Button("Re-check").Style(modern.Flat).OnClick(func() {
+					onb.DetectFFmpeg()
+					s.ffmpegReady = onb.FFmpegFound
 					s.app.RequestUpdate()
-				}
-			}),
-		).Spacing(8),
-	).Spacing(16).Padding(24)
+				}),
+			).Spacing(10).Padding(12).CrossAlign(layout.CrossCenter),
+		).Style("file-row")
+	}
+
+	card := surface(
+		goui.VBox(
+			goui.HBox(
+				goui.Label(fmt.Sprintf("Step %d of %d", stepNum, total)).Style(modern.MutedText),
+				goui.HBox().MainWeight(1),
+				goui.Button("Skip").Style(modern.Flat).OnClick(func() {
+					onb.Skip()
+					s.app.RequestUpdate()
+				}),
+			).CrossAlign(layout.CrossCenter),
+			wui.ProgressBar(progressVal).Shape(wui.ProgressLinear).Thickness(4),
+			goui.VBox(
+				goui.Label(onb.StepTitle(onb.CurrentStep)).Style("app-title"),
+				goui.Label(onb.StepDescription(onb.CurrentStep)).
+					WrapMode(gui.WrapWordChar).
+					Style(modern.MutedText),
+			).Spacing(8).CrossAlign(layout.CrossStretch),
+			extra,
+			goui.HBox(
+				goui.Button("Back").Enabled(onb.CurrentStep > 0).OnClick(func() {
+					onb.PrevStep()
+					s.app.RequestUpdate()
+				}),
+				goui.HBox().MainWeight(1),
+				goui.Button().
+					Content(goui.Label(nextLabel).Style(modern.PrimaryContent)).
+					Style(modern.Primary).
+					OnClick(func() {
+						if onb.NextStep() {
+							s.app.RequestUpdate()
+						}
+					}),
+			).Spacing(10).CrossAlign(layout.CrossCenter),
+		).Spacing(16).Padding(24).CrossAlign(layout.CrossStretch),
+	).Style(modern.Card).MaxWidth(560)
+
+	return goui.VBox(
+		goui.VBox().MainWeight(1),
+		goui.HBox(
+			goui.HBox().MainWeight(1),
+			card,
+			goui.HBox().MainWeight(1),
+		).CrossAlign(layout.CrossCenter),
+		goui.VBox().MainWeight(1),
+	).Padding(24).CrossAlign(layout.CrossStretch)
 }
